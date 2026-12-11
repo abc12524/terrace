@@ -1,5 +1,6 @@
 package com.terrace.data.api
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.terrace.data.AppPreferences
@@ -15,9 +16,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * shell-tool HTTP API 客户端。
+ * shell-tool / go-shell HTTP API 客户端（两端协议一致）。
  *
- * 只做两件事：调用 /chat/stream 消费语义事件流，以及 /health 探活。
+ * 做四件事：`/chat/stream` 消费语义事件流、`/interject` 中途插话、
+ * `/interject/status` 查插话能力、`/health` 探活。
  * 会话历史完全由本地 SQLite 维护，不在服务端读取。
  */
 class ShellToolClient {
@@ -59,9 +61,11 @@ class ShellToolClient {
      * 发起一轮对话，返回服务端事件流。
      *
      * @param question 用户问题
-     * @param new 是否新开服务端会话（首条消息传 true，对应 dp.py 的 -n）
+     * @param new 是否新开服务端会话（首条消息传 true，对应 CLI 的 -n）
+     * @param serverSessionId 已建立的服务端会话 id。非空时用 `args: ["-s", id]` 指认它——
+     *        服务端不带 -n/-s 时用的是全局「当前会话」，手机与电脑同时用会互相顶掉上下文
      */
-    fun stream(question: String, new: Boolean): Flow<ShellEvent> = flow {
+    fun stream(question: String, new: Boolean, serverSessionId: String? = null): Flow<ShellEvent> = flow {
         val baseUrl = AppPreferences.baseUrl()
         if (baseUrl.isBlank()) {
             emit(ShellEvent.error("请先在设置中配置服务地址（host / port）"))
@@ -70,7 +74,15 @@ class ShellToolClient {
 
         val payload = JsonObject().apply {
             addProperty("question", question)
-            if (new) addProperty("new", true)
+            if (new) {
+                addProperty("new", true)
+            } else if (!serverSessionId.isNullOrBlank()) {
+                // 服务端 args 白名单只放行 -n / -s / -m，-s 就是「继续这个会话」
+                add("args", JsonArray().apply {
+                    add("-s")
+                    add(serverSessionId)
+                })
+            }
         }
 
         val request = Request.Builder()
@@ -118,6 +130,55 @@ class ShellToolClient {
         }
         .flowOn(Dispatchers.IO)
 
+    /**
+     * 插话能力：GET /interject/status。
+     *
+     * 服务端返回 `{access_required, grace, turn_id[, session]}`：
+     * - access_required：服务端是否校验访问验证码（判断设置里的码有没有漏填）
+     * - grace：等工具边界的上限秒数，用于提示「最多等 N 秒」
+     * - turn_id：当前正在跑的轮次，空串表示空闲
+     * - session：Python 版额外给当前会话 id（go 版没有这个字段）
+     */
+    data class InterjectStatus(
+        val accessRequired: Boolean,
+        val grace: Int,
+        val turnId: String,
+        val sessionId: String,
+    )
+
+    /** 查插话能力；服务端没有这个接口（旧版 Python）时返回 failure(404) */
+    suspend fun interjectStatus(): Result<InterjectStatus> = withContext(Dispatchers.IO) {
+        val baseUrl = AppPreferences.baseUrl()
+        if (baseUrl.isBlank()) {
+            return@withContext Result.failure(Exception("请先配置服务地址"))
+        }
+        try {
+            val request = Request.Builder()
+                .url("$baseUrl/interject/status")
+                .applyAccessCode()
+                .get()
+                .build()
+            HttpClientProvider.short.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(Exception(describeHttpError(response.code, body)))
+                }
+                val obj = JsonParser.parseString(body).asJsonObject
+                Result.success(
+                    InterjectStatus(
+                        accessRequired = obj.get("access_required")?.takeIf { it.isJsonPrimitive }
+                            ?.asBoolean ?: false,
+                        grace = obj.get("grace")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                        turnId = obj.get("turn_id")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                        sessionId = obj.get("session")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("连接失败: ${e.message ?: e.javaClass.simpleName}"))
+        }
+    }
+
     /** 探活 GET /health */
     suspend fun health(): Result<String> = withContext(Dispatchers.IO) {        val baseUrl = AppPreferences.baseUrl()
         if (baseUrl.isBlank()) {
@@ -153,19 +214,21 @@ class ShellToolClient {
         return this
     }
 
-    /** 把服务端错误翻成人话，尤其 401（验证码没配/配错）要能一眼看出怎么办 */
+    /**
+     * 把服务端错误翻成人话：401（验证码没配/配错）要能一眼看出怎么办，
+     * 其余带 `error` 字段的直接透出服务端原话（如 400「question 不能为空」）。
+     */
     private fun describeHttpError(code: Int, body: String): String {
-        if (code != 401) return "HTTP $code: $body"
-        val errCode = try {
-            JsonParser.parseString(body).asJsonObject.get("code")
-                ?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-        } catch (_: Exception) {
-            ""
+        val obj = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
+        val errCode = obj?.get("code")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        val message = obj?.get("error")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        if (code != 401) {
+            return message.ifBlank { "HTTP $code: $body" }
         }
         return when (errCode) {
             "access_code_required" -> "服务端要求访问验证码：请在设置 → 服务端连接里填入 API_ACCESS_KEY"
             "access_code_invalid" -> "访问验证码不正确：请核对设置里的验证码与服务端 .env 的 API_ACCESS_KEY"
-            else -> "HTTP 401: $body"
+            else -> message.ifBlank { "HTTP 401: $body" }
         }
     }
 
@@ -191,9 +254,15 @@ class ShellToolClient {
      * 才把话插进上下文，所以最长可能等 grace 秒（服务端 INTERJECT_GRACE，默认 20）。
      *
      * @param turnId 本轮 id（来自 SSE 的 turn 事件）；服务端按它找目标轮次
+     * @param sessionId 服务端会话 id：Python 版在 turn_id 对不上时用它兜底找轮次
      * @param waitSeconds >0 时覆盖服务端的等待上限
      */
-    suspend fun interject(text: String, turnId: String?, waitSeconds: Int = 0): Interject =
+    suspend fun interject(
+        text: String,
+        turnId: String?,
+        sessionId: String? = null,
+        waitSeconds: Int = 0
+    ): Interject =
         withContext(Dispatchers.IO) {
             val baseUrl = AppPreferences.baseUrl()
             if (baseUrl.isBlank()) return@withContext Interject.Failed("请先配置服务地址")
@@ -203,6 +272,7 @@ class ShellToolClient {
                 addProperty("id", "inj-" + System.currentTimeMillis())
                 addProperty("text", text)
                 if (!turnId.isNullOrBlank()) addProperty("turn_id", turnId)
+                if (!sessionId.isNullOrBlank()) addProperty("session", sessionId)
                 if (waitSeconds > 0) addProperty("wait", waitSeconds)
             }
             val request = Request.Builder()

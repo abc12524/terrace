@@ -30,6 +30,10 @@ data class ChatUiState(
     val model: String = "",
     val balance: String = "",
     val symbol: String = "¥",
+    /** 上下文水位（服务端 usage 事件带 context_* 才有；limit=0 表示服务端没给，percent 是 0~1） */
+    val contextUsed: Int = 0,
+    val contextLimit: Int = 0,
+    val contextPercent: Double = 0.0,
     /** 本轮 id：中途插话要用它指认目标（来自 SSE 的 turn 事件） */
     val turnId: String? = null,
     /** 服务端是否开了中途插话（同样是 turn 事件里带的） */
@@ -121,7 +125,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     totalCost = session?.totalCost ?: 0.0,
                     model = session?.model ?: "",
                     balance = session?.balance ?: "",
-                    symbol = session?.symbol ?: "¥"
+                    symbol = session?.symbol ?: "¥",
+                    contextUsed = session?.contextUsed ?: 0,
+                    contextLimit = session?.contextLimit ?: 0,
+                    contextPercent = session?.contextPercent ?: 0.0
                 )
             }
         }
@@ -148,8 +155,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val sessionId = currentSessionId
         val turnId = uiState.turnId
         // interjecting 期间又来一句：直接排队，不并发打服务端
-        val canInterject = uiState.interjectSupported &&
-            turnId != null && !uiState.interjecting
+        val supported = uiState.interjectSupported
+        val canInterject = supported && turnId != null && !uiState.interjecting
 
         if (canInterject) uiState = uiState.copy(interjecting = true)
 
@@ -159,12 +166,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (sessionId == currentSessionId) loadMessages()
 
             if (!canInterject) {
-                enqueue(t)
+                enqueue(
+                    t,
+                    if (!supported) "服务端不支持中途插话，已排到本轮结束后发送" else null,
+                )
                 uiState = uiState.copy(interjecting = false)
                 return@launch
             }
 
-            when (val r = engine.interject(t, turnId)) {
+            when (val r = engine.interject(t, turnId, sessionId)) {
                 is ShellToolClient.Interject.Injected ->
                     uiState = uiState.copy(notice = "已插入本轮，模型会照新要求继续")
                 ShellToolClient.Interject.Idle -> enqueue(t)
@@ -180,7 +190,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 排进队列，本轮结束后作为新问题发出；若本轮已经结束就立刻发 */
-    private fun enqueue(text: String) {
+    private fun enqueue(text: String, reason: String? = null) {
         if (!uiState.isLoading) {
             uiState = uiState.copy(notice = "本轮已结束，已作为新消息发送")
             sendMessage(text, persistUserMessage = false)
@@ -188,7 +198,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         pending.addLast(text)
         uiState = uiState.copy(
-            notice = "这一轮插不进去，已排队，本轮结束后自动发送",
+            notice = reason ?: "这一轮插不进去，已排队，本轮结束后自动发送",
             pendingCount = pending.size,
         )
     }
@@ -225,6 +235,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 onTurn = { turnId ->
                     // 服务端登记了本轮（只有支持插话的版本才发 turn）：可以插话了
                     uiState = uiState.copy(turnId = turnId, interjectSupported = true)
+                },
+                onNotice = { msg ->
+                    // 服务端 warning / handoff：水位告警、限流重试、交接文档注入等
+                    uiState = uiState.copy(notice = msg)
                 },
                 persistUserMessage = persistUserMessage
             )

@@ -113,8 +113,27 @@ fun SettingsScreen(onBack: () -> Unit) {
         scope.launch {
             testing = true
             testMsg = null
-            ShellToolClient().health().fold(
-                onSuccess = { testOk = true; testMsg = "连接成功" },
+            val client = ShellToolClient()
+            client.health().fold(
+                onSuccess = {
+                    testOk = true
+                    // 顺手查插话能力：/interject/status 是 go-shell 与新版 shell-tool 才有的接口，
+                    // 查得到就说明能中途插话，并把等待上限告诉用户
+                    client.interjectStatus().fold(
+                        onSuccess = { s ->
+                            testMsg = if (s.grace > 0) {
+                                "连接成功 · 支持中途插话（最多等 ${s.grace} 秒）"
+                            } else {
+                                "连接成功 · 支持中途插话"
+                            }
+                        },
+                        onFailure = { e ->
+                            val m = e.message.orEmpty()
+                            testMsg = if (m.contains("验证码")) m
+                            else "连接成功 · 该服务端不支持中途插话"
+                        }
+                    )
+                },
                 onFailure = { testOk = false; testMsg = it.message ?: "连接失败" }
             )
             testing = false

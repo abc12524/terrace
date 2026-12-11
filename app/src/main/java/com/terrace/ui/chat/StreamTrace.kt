@@ -458,6 +458,9 @@ internal fun StreamChatList(
                     family = state.model,
                     balance = state.balance,
                     symbol = state.symbol,
+                    contextUsed = state.contextUsed,
+                    contextLimit = state.contextLimit,
+                    contextPercent = state.contextPercent,
                 )
             }
         }

@@ -838,6 +838,7 @@ private fun AutoSizedTable(model: MarkdownComponentModel) {
 internal fun TokenFooter(
     cacheHit: Int, cacheMiss: Int, sessionOut: Int,
     totalCost: Double, family: String, balance: String, symbol: String,
+    contextUsed: Int = 0, contextLimit: Int = 0, contextPercent: Double = 0.0,
 ) {
     val p = appPalette()
     Column(
@@ -882,6 +883,18 @@ internal fun TokenFooter(
         TokenRow("输入 · 缓存命中", "${"%,d".format(cacheHit)} tokens")
         TokenRow("输入 · 缓存未命中", "${"%,d".format(cacheMiss)} tokens")
         TokenRow("输出", "${"%,d".format(sessionOut)} tokens")
+        if (contextLimit > 0) {
+            // 上下文水位（服务端 usage 事件的 context_percent 是 0~1 的比例）
+            val pct = (contextPercent * 100).coerceIn(0.0, 100.0)
+            TokenRow(
+                "上下文",
+                "%.1f%% · %s / %s".format(
+                    pct,
+                    "%,d".format(contextUsed),
+                    "%,d".format(contextLimit),
+                ),
+            )
+        }
         if (balance.isNotBlank()) {
             TokenRow("余额", balance)
         }
