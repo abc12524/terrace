@@ -12,15 +12,27 @@ import com.terrace.data.model.ChatSession
 import com.terrace.data.model.Message
 import com.terrace.engine.ChatEngine
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** 流式发布节拍间隔（毫秒）：与 kelivo-agent 对齐 50ms 一拍 */
+private const val STREAM_PUBLISH_MS = 50L
+
+/**
+ * 流式展示状态：独立于 [ChatUiState]，只有流式块按 provider 读取，
+ * 避免每拍刷新触发整页 ChatScreen 重组。
+ */
+data class StreamingDisplay(
+    val content: String = "",
+    val reasoning: String = "",
+)
 
 data class ChatUiState(
     val messages: List<Message> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val streamingContent: String = "",
-    val streamingReasoning: String = "",
     val sessionTitle: String = "新对话",
     val allSessions: List<ChatSession> = emptyList(),
     val totalHit: Int = 0,
@@ -53,6 +65,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     var uiState by mutableStateOf(ChatUiState())
         private set
+
+    /** 流式展示状态（打字机平滑后的 content/reasoning），仅流式块读取 */
+    var streaming by mutableStateOf(StreamingDisplay())
+        private set
+
+    // 流式缓冲：onContent/onReasoning 在 IO 线程写入，主线程按节拍推进；所有访问在 streamLock 内
+    private val streamLock = Any()
+    private val contentSmoother = StreamSmoother()
+    private val reasoningSmoother = StreamSmoother()
+    /** 用户上滑浏览历史时挂起流式刷新（平滑器照常推进，仅不刷新界面） */
+    private var streamDeferred = false
 
     private var currentSessionId: String = ""
     private var loadJob: Job? = null
@@ -215,54 +238,117 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isBlank() || uiState.isLoading || currentSessionId.isBlank()) return
         uiState = uiState.copy(
             isLoading = true, error = null,
-            streamingContent = "", streamingReasoning = "",
             turnId = null, interjectSupported = false
         )
+        clearStreaming()
         viewModelScope.launch {
-            val result = engine.sendMessage(
-                sessionId = currentSessionId,
-                question = text,
-                onContent = { delta ->
-                    uiState = uiState.copy(streamingContent = uiState.streamingContent + delta)
-                },
-                onReasoning = { delta ->
-                    uiState = uiState.copy(streamingReasoning = uiState.streamingReasoning + delta)
-                },
-                onRoundComplete = {
-                    // 本轮已按时间线落库，清空流式缓冲，改由数据库消息渲染
-                    uiState = uiState.copy(streamingContent = "", streamingReasoning = "")
-                },
-                onTurn = { turnId ->
-                    // 服务端登记了本轮（只有支持插话的版本才发 turn）：可以插话了
-                    uiState = uiState.copy(turnId = turnId, interjectSupported = true)
-                },
-                onNotice = { msg ->
-                    // 服务端 warning / handoff：水位告警、限流重试、交接文档注入等
-                    uiState = uiState.copy(notice = msg)
-                },
-                persistUserMessage = persistUserMessage
-            )
-            result.fold(
-                onSuccess = {
-                    uiState = uiState.copy(
-                        isLoading = false, error = null,
-                        streamingContent = "", streamingReasoning = ""
-                    )
-                },
-                onFailure = { e ->
-                    uiState = uiState.copy(
-                        isLoading = false,
-                        error = e.message ?: "未知错误",
-                        streamingContent = "", streamingReasoning = ""
-                    )
+            // 流式缓冲：onContent/onReasoning 在 IO 线程追加，主线程每 STREAM_PUBLISH_MS 推进一拍平滑器并发布快照。
+            // 平滑器按 backlog 分段取片 + 滑动平均，输出平稳且天然 clamp 到目标长度（不会越界）。
+            val publishJob = launch {
+                while (isActive) {
+                    delay(STREAM_PUBLISH_MS)
+                    publishStreamTick()
+                }
+            }
+            try {
+                val result = engine.sendMessage(
+                    sessionId = currentSessionId,
+                    question = text,
+                    onContent = { delta -> synchronized(streamLock) { contentSmoother.append(delta) } },
+                    onReasoning = { delta -> synchronized(streamLock) { reasoningSmoother.append(delta) } },
+                    onRoundComplete = {
+                        // 本轮已按时间线落库，清空流式缓冲，改由数据库消息渲染
+                        synchronized(streamLock) {
+                            contentSmoother.clear()
+                            reasoningSmoother.clear()
+                        }
+                    },
+                    onTurn = { turnId ->
+                        // 服务端登记了本轮（只有支持插话的版本才发 turn）：可以插话了
+                        uiState = uiState.copy(turnId = turnId, interjectSupported = true)
+                    },
+                    onNotice = { msg ->
+                        // 服务端 warning / handoff：水位告警、限流重试、交接文档注入等
+                        uiState = uiState.copy(notice = msg)
+                    },
+                    persistUserMessage = persistUserMessage
+                )
+                publishJob.cancel()
+                // 收尾贴齐当前目标，避免残留滞后（随后切换为落库消息展示）
+                applyStreaming(
+                    synchronized(streamLock) {
+                        contentSmoother.flush()
+                        reasoningSmoother.flush()
+                        StreamingDisplay(contentSmoother.visible(), reasoningSmoother.visible())
+                    }
+                )
+                result.fold(
+                    onSuccess = {
+                        clearStreaming()
+                        uiState = uiState.copy(isLoading = false, error = null)
+                    },
+                    onFailure = { e ->
+                        clearStreaming()
+                        uiState = uiState.copy(
+                            isLoading = false,
+                            error = e.message ?: "未知错误"
+                        )
+                    }
+                )
+                // 本轮结束：清掉插话目标（旧 id 已经过期），再放排队的下一条
+                uiState = uiState.copy(turnId = null, interjectSupported = false)
+                // 回复结束后重新读取会话，确保 token / 费用 / 余额已同步
+                loadMessages()
+                flushPending()
+            } catch (e: Throwable) {
+                publishJob.cancel()
+                clearStreaming()
+                uiState = uiState.copy(
+                    isLoading = false,
+                    error = "发送失败: ${e.message}"
+                )
+            }
+        }
+    }
+
+    /** 主线程节拍：推进平滑器并发布当前可见切片 */
+    private fun publishStreamTick() {
+        val next = synchronized(streamLock) {
+            contentSmoother.advance()
+            reasoningSmoother.advance()
+            StreamingDisplay(contentSmoother.visible(), reasoningSmoother.visible())
+        }
+        applyStreaming(next)
+    }
+
+    private fun applyStreaming(next: StreamingDisplay) {
+        if (streamDeferred) return
+        if (next != streaming) streaming = next
+    }
+
+    /**
+     * 用户上滑浏览历史/离开底部时挂起流式刷新；回到底部或静置后恢复。
+     * 挂起期间平滑器照常推进，恢复时直接应用当前进度（不会积压后爆发）。
+     */
+    fun setStreamDeferred(deferred: Boolean) {
+        if (streamDeferred == deferred) return
+        streamDeferred = deferred
+        if (!deferred) {
+            applyStreaming(
+                synchronized(streamLock) {
+                    StreamingDisplay(contentSmoother.visible(), reasoningSmoother.visible())
                 }
             )
-            // 本轮结束：清掉插话目标（旧 id 已经过期），再放排队的下一条
-            uiState = uiState.copy(turnId = null, interjectSupported = false)
-            // 回复结束后重新读取会话，确保 token / 费用 / 余额已同步
-            loadMessages()
-            flushPending()
         }
+    }
+
+    private fun clearStreaming() {
+        synchronized(streamLock) {
+            contentSmoother.clear()
+            reasoningSmoother.clear()
+        }
+        streamDeferred = false
+        if (streaming != StreamingDisplay()) streaming = StreamingDisplay()
     }
 
     /** 重新生成：重发本轮最近的用户问题。 */

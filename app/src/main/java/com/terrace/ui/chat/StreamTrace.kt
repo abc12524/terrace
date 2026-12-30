@@ -25,15 +25,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -44,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -53,17 +56,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.terrace.data.model.Message
 import com.terrace.ui.theme.*
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -386,6 +396,8 @@ internal fun StreamChatList(
     state: ChatUiState,
     listState: LazyListState,
     onRegenerate: () -> Unit,
+    streaming: () -> StreamingDisplay,
+    onDeferredChange: (Boolean) -> Unit,
 ) {
     val display = remember(state.messages) { state.messages.filter { it.role != "system" } }
     val streamItems = remember(display) { groupStreamItems(display) }
@@ -395,9 +407,14 @@ internal fun StreamChatList(
             listState.animateScrollToItem(streamItems.lastIndex)
         }
     }
-    LaunchedEffect(state.streamingContent.length, state.streamingReasoning.length, streamItems.size) {
-        if (state.isLoading) listState.scrollToItem(streamItems.size)
-    }
+    // 滚动协调：用户上滑离开底部挂起流式刷新；底部带内才自动跟随流式输出
+    StreamingScrollCoordinator(
+        listState = listState,
+        isLoading = state.isLoading,
+        targetIndex = streamItems.size,
+        streamLength = { streaming().let { it.content.length + it.reasoning.length } },
+        onDeferredChange = onDeferredChange,
+    )
 
     LazyColumn(
         state = listState,
@@ -441,9 +458,11 @@ internal fun StreamChatList(
 
         if (state.isLoading) {
             item(key = "streaming") {
+                // 在 item 作用域读取独立流式状态：每拍只重组流式块，不牵连整页
+                val s = streaming()
                 StreamingTraceBlock(
-                    content = state.streamingContent,
-                    reasoning = state.streamingReasoning,
+                    content = s.content,
+                    reasoning = s.reasoning,
                 )
             }
         }
@@ -463,6 +482,57 @@ internal fun StreamChatList(
                     contextPercent = state.contextPercent,
                 )
             }
+        }
+    }
+}
+
+/**
+ * 流式滚动协调（对齐 kelivo 的滚动门控）：
+ *  - 用户滚动且离开底部带（>24dp）：挂起流式刷新（回调 true），平滑器在后台照常推进；
+ *  - 回到底部带内或停止滚动静置 160ms：恢复刷新（回调 false），直接应用当前进度；
+ *  - 流式内容增长时只在底部带内自动跟随滚到底，用户上滑查看历史不会被拽回。
+ */
+@Composable
+internal fun StreamingScrollCoordinator(
+    listState: LazyListState,
+    isLoading: Boolean,
+    targetIndex: Int,
+    streamLength: () -> Int,
+    onDeferredChange: (Boolean) -> Unit,
+) {
+    val density = LocalDensity.current
+    val tolerance = with(density) { 24.dp.toPx() }
+    val nearBottom by remember(listState, tolerance) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) return@derivedStateOf true
+            val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
+            last.index >= total - 1 &&
+                (last.offset + last.size - info.viewportEndOffset) <= tolerance
+        }
+    }
+    val scrolling by remember(listState) {
+        derivedStateOf { listState.isScrollInProgress }
+    }
+    val holdDefer = scrolling && !nearBottom
+    LaunchedEffect(isLoading, holdDefer) {
+        if (!isLoading) {
+            onDeferredChange(false)
+            return@LaunchedEffect
+        }
+        if (holdDefer) {
+            onDeferredChange(true)
+        } else {
+            delay(160)
+            onDeferredChange(false)
+        }
+    }
+    // 在独立作用域读取流式长度：仅本协调器随长度重组
+    val len = streamLength()
+    LaunchedEffect(len, isLoading, nearBottom) {
+        if (isLoading && len > 0 && nearBottom) {
+            listState.scrollToItem(targetIndex)
         }
     }
 }
@@ -824,22 +894,74 @@ private fun diffAddColor(): Color =
 private fun diffRemoveColor(): Color =
     if (appPalette().surface.luminance() < 0.5f) Color(0xFFE57373) else Color(0xFFC62828)
 
+/**
+ * 流式思考预览（对齐 kelivo 的 preview 态）：最大高度 [maxHeight]、内容增长自动贴底、
+ * 溢出时上下渐隐。不用每拍对全文 split/截断，长思考也始终看到最新出现的文字。
+ */
+@Composable
+internal fun StreamingReasoningPreview(
+    text: String,
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = 100.dp,
+) {
+    val p = appPalette()
+    val scroll = rememberScrollState()
+    // 内容增长后贴到底部（新文字出现即滚动到最新）
+    LaunchedEffect(scroll.maxValue) {
+        if (scroll.maxValue > 0) scroll.scrollTo(scroll.maxValue)
+    }
+    val hasOverflow = scroll.maxValue > 0
+    val density = LocalDensity.current
+    val topFadePx = with(density) { 12.dp.toPx() }
+    val bottomFadePx = with(density) { 28.dp.toPx() }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .then(
+                if (hasOverflow) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val h = size.height
+                        if (h > 0f) {
+                            val top = (topFadePx / h).coerceIn(0f, 0.45f)
+                            val bottom = (1f - bottomFadePx / h).coerceIn(0.55f, 1f)
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    top to Color.Black,
+                                    bottom to Color.Black,
+                                    1f to Color.Transparent,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .verticalScroll(scroll)
+    ) {
+        SelectionContainer {
+            Text(
+                text,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = p.ink3.copy(alpha = 0.82f),
+            )
+        }
+    }
+}
+
 /** 流式中的思考流：灰色推理文本 + 处理中工具行 + 正文 */
 @Composable
 internal fun StreamingTraceBlock(content: String, reasoning: String) {
     val p = appPalette()
     Column(Modifier.fillMaxWidth()) {
         if (reasoning.isNotBlank()) {
-            SelectionContainer {
-                Text(
-                    reasoning,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = p.ink3.copy(alpha = 0.82f),
-                    maxLines = 12,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            StreamingReasoningPreview(reasoning)
         }
 
         Row(
@@ -872,7 +994,7 @@ internal fun StreamingTraceBlock(content: String, reasoning: String) {
                 )
             }
         } else {
-            MarkdownBody(content)
+            MarkdownBody(content, streaming = true)
             BlinkingCursor(color = p.ink3.copy(alpha = 0.6f))
         }
     }

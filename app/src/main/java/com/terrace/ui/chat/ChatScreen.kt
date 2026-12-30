@@ -72,6 +72,8 @@ import com.terrace.ui.theme.*
 
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
@@ -248,6 +250,8 @@ fun ChatScreen(
                             state = state,
                             listState = listState,
                             onRegenerate = { viewModel.regenerate(); haptics(HapticsType.Light) },
+                            streaming = { viewModel.streaming },
+                            onDeferredChange = viewModel::setStreamDeferred,
                         )
                     }
 
@@ -717,12 +721,16 @@ internal fun BlinkingCursor(color: Color) {
 
 // ==================== Markdown 渲染 ====================
 
+private const val STREAM_RENDER_DEBOUNCE_CHARS = 8000
+private const val STREAM_RENDER_DEBOUNCE_MS = 120L
+
 @Composable
-internal fun MarkdownBody(content: String) {
+internal fun MarkdownBody(content: String, streaming: Boolean = false) {
+    val renderText = rememberStreamingRenderText(content, streaming)
     val components = remember {
         markdownComponents(table = { model -> AutoSizedTable(model) })
     }
-    val state = rememberMarkdownState(content = content, retainState = true)
+    val state = rememberMarkdownState(content = renderText, retainState = true)
     val typography = chatMarkdownTypography()
     SelectionContainer {
         Markdown(
@@ -732,6 +740,29 @@ internal fun MarkdownBody(content: String) {
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/**
+ * 流式输出时的长文本节流：文本超过阈值后渲染文本按固定间隔刷新，
+ * 避免每个打字机 tick 都重新解析整篇 Markdown；非流式或短文本直接同步。
+ */
+@Composable
+private fun rememberStreamingRenderText(text: String, streaming: Boolean): String {
+    val latest by rememberUpdatedState(text)
+    val throttled = streaming && text.length >= STREAM_RENDER_DEBOUNCE_CHARS
+    var rendered by remember { mutableStateOf(text) }
+    // 非节流态：同步记录最新文本（进入节流时的起点），并直接返回最新
+    SideEffect { if (!throttled) rendered = latest }
+    LaunchedEffect(throttled) {
+        if (!throttled) return@LaunchedEffect
+        rendered = latest
+        while (isActive) {
+            delay(STREAM_RENDER_DEBOUNCE_MS)
+            val cur = latest
+            if (rendered != cur) rendered = cur
+        }
+    }
+    return if (throttled) rendered else latest
 }
 
 /** 收窄 m3 默认的标题字号（默认 h1=displayLarge=57sp，正文里过大）。 */
