@@ -15,7 +15,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -53,10 +52,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            val isDark = isSystemInDarkTheme()
+            // 固定浅色主题：状态栏与导航栏图标都强制深色（系统处于深色模式时也覆盖 enableEdgeToEdge 的默认值）
             val view = LocalView.current
             SideEffect {
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
+                val insets = WindowCompat.getInsetsController(window, view)
+                insets.isAppearanceLightStatusBars = true
+                insets.isAppearanceLightNavigationBars = true
             }
 
             ShellToolTheme {

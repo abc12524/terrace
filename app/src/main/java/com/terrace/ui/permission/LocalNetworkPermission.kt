@@ -5,14 +5,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,8 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.terrace.ui.theme.AppRadii
+import com.terrace.ui.theme.LocalTerminalPalette
+import androidx.compose.foundation.clickable
 
 /**
  * Android 17（API 37）起，访问局域网地址（192.168.x.x / 10.x.x.x 等内网设备）
@@ -86,7 +94,7 @@ fun rememberLocalNetworkPermissionState(autoRequest: Boolean = true): LocalNetwo
     }
 }
 
-/** 未授权时显示的内网访问提示条，避免用户只看到「连接失败」。 */
+/** 未授权时显示的内网访问提示条（终端风：⚠ + 红色描边浅底），避免用户只看到「连接失败」。 */
 @Composable
 fun LocalNetworkPermissionBanner(
     granted: Boolean,
@@ -94,23 +102,58 @@ fun LocalNetworkPermissionBanner(
     modifier: Modifier = Modifier
 ) {
     if (granted) return
+    val p = LocalTerminalPalette.current
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = AppRadii.terminal,
+        color = p.err.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, p.err.copy(alpha = 0.35f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                text = "⚠",
+                color = p.err,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "未获得局域网访问权限", style = MaterialTheme.typography.labelLarge)
-                Text(text = "无法连接内网 shell-tool 服务", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    text = "未获得局域网访问权限",
+                    color = p.err,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "无法连接内网 shell-tool 服务",
+                    color = p.textSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp
+                )
             }
-            TextButton(onClick = onRequest) {
-                Text("授权")
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = AppRadii.terminalSmall,
+                color = p.elevated,
+                border = BorderStroke(1.dp, p.accent.copy(alpha = 0.5f)),
+                modifier = Modifier.clickable(onClick = onRequest)
+            ) {
+                Text(
+                    text = "授权",
+                    color = p.accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
     }

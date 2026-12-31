@@ -1,119 +1,74 @@
 package com.terrace.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val LightColorScheme = lightColorScheme(
-    primary = LightPalette.brand,
-    onPrimary = Color.White,
-    primaryContainer = LightPalette.bubble,
-    onPrimaryContainer = LightPalette.ink,
-    inversePrimary = DarkPalette.brand,
-    secondary = LightPalette.brandInk,
+/**
+ * 终端风格主题（对标 shell-tool Rich TUI）—— 固定浅色：
+ *   白底 #FFFFFF / 页面底 #FAFAFA，主强调 cyan-700 #0E7490。
+ * 不再跟随系统深色模式切换。
+ * Material ColorScheme 字段齐全，设置页的 surfaceContainer* / outlineVariant 均有对比度。
+ */
+private val LightScheme = lightColorScheme(
+    primary = LightTerminalColors.accent,
+    onPrimary = LightTerminalColors.onAccent,
+    primaryContainer = Color(0xFFE0F7FA),
+    onPrimaryContainer = Color(0xFF0B4F5C),
+    secondary = LightTerminalColors.muted,
     onSecondary = Color.White,
-    secondaryContainer = LightPalette.brandSoft,
-    onSecondaryContainer = LightPalette.brandInk,
-    tertiary = LightPalette.brandInk,
+    tertiary = LightTerminalColors.accentSoft,
     onTertiary = Color.White,
-    tertiaryContainer = LightPalette.brandSoft,
-    onTertiaryContainer = LightPalette.brandInk,
-    background = LightPalette.surface,
-    onBackground = LightPalette.ink,
-    surface = LightPalette.surface,
-    onSurface = LightPalette.ink,
-    surfaceVariant = LightPalette.field,
-    onSurfaceVariant = LightPalette.ink3,
-    surfaceTint = LightPalette.brand,
-    inverseSurface = LightPalette.ink2,
-    inverseOnSurface = DarkPalette.ink,
-    error = LightPalette.danger,
+    background = LightTerminalColors.background,
+    onBackground = LightTerminalColors.text,
+    surface = LightTerminalColors.elevated,
+    onSurface = LightTerminalColors.text,
+    surfaceVariant = LightTerminalColors.hover,
+    onSurfaceVariant = LightTerminalColors.muted,
+    surfaceContainerLowest = Color(0xFFF5F5F6),
+    surfaceContainerLow = Color(0xFFFAFAFA),
+    surfaceContainer = Color(0xFFFBFBFC),
+    surfaceContainerHigh = Color(0xFFF1F1F3),
+    surfaceContainerHighest = LightTerminalColors.hover,
+    outline = Color(0xFFD4D4D8),
+    outlineVariant = LightTerminalColors.border,
+    error = LightTerminalColors.err,
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF991B1B),
-    outline = Color(0xFFD5D5DA),
-    outlineVariant = LightPalette.hair,
-    scrim = Color.Black,
-    surfaceBright = Color.White,
-    surfaceDim = Color(0xFFEDEDEF),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = LightPalette.code,
-    surfaceContainer = LightPalette.field,
-    surfaceContainerHigh = LightPalette.hair,
-    surfaceContainerHighest = Color(0xFFE9E9EC),
 )
 
-private val DarkColorScheme = darkColorScheme(
-    primary = DarkPalette.brand,
-    onPrimary = Color(0xFF10121A),
-    primaryContainer = DarkPalette.bubble,
-    onPrimaryContainer = DarkPalette.ink,
-    inversePrimary = LightPalette.brand,
-    secondary = DarkPalette.brandInk,
-    onSecondary = Color(0xFF10121A),
-    secondaryContainer = DarkPalette.brandSoft,
-    onSecondaryContainer = DarkPalette.brandInk,
-    tertiary = DarkPalette.brandInk,
-    onTertiary = Color(0xFF10121A),
-    tertiaryContainer = DarkPalette.brandSoft,
-    onTertiaryContainer = DarkPalette.brandInk,
-    background = DarkPalette.surface,
-    onBackground = DarkPalette.ink,
-    surface = DarkPalette.surface,
-    onSurface = DarkPalette.ink,
-    surfaceVariant = DarkPalette.field,
-    onSurfaceVariant = DarkPalette.ink3,
-    surfaceTint = DarkPalette.brand,
-    inverseSurface = DarkPalette.ink,
-    inverseOnSurface = LightPalette.surface,
-    error = DarkPalette.danger,
-    onError = Color(0xFF10121A),
-    errorContainer = Color(0xFF4A1D1D),
-    onErrorContainer = Color(0xFFFECACA),
-    outline = Color(0xFF3C3C42),
-    outlineVariant = DarkPalette.hair,
-    scrim = Color.Black,
-    surfaceBright = Color(0xFF232327),
-    surfaceDim = DarkPalette.surface,
-    surfaceContainerLowest = DarkPalette.settingsBg,
-    surfaceContainerLow = Color(0xFF1A1A1D),
-    surfaceContainer = DarkPalette.card,
-    surfaceContainerHigh = Color(0xFF26262A),
-    surfaceContainerHighest = Color(0xFF2E2E33),
-)
-
+/** 终端紧凑排布：正文 15sp / 行高 23sp，元信息 12sp；等宽用于工具/状态/提示符 */
 private val AppTypography = Typography(
-    bodyLarge = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 26.sp,
-        fontWeight = FontWeight.Normal,
-        letterSpacing = 0.sp,
-    ),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.sp),
-    labelLarge = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.sp,
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        fontFamily = FontFamily.Monospace,
     ),
 )
 
 @Composable
 fun ShellToolTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    // 固定浅色：保留参数兼容旧调用，但忽略取值
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = AppTypography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalTerminalPalette provides LightTerminalColors) {
+        MaterialTheme(
+            colorScheme = LightScheme,
+            typography = AppTypography,
+            content = content,
+        )
+    }
 }

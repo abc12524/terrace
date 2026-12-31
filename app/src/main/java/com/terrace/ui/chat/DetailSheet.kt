@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -21,10 +20,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.terrace.ui.theme.appPalette
+import com.terrace.ui.theme.LocalTerminalPalette
 
 /**
- * 通用「完整详情」底部面板，供工具执行结果复用。
+ * 通用「完整详情」底部面板（终端风格），供工具执行结果复用。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,29 +32,30 @@ internal fun DetailSheet(
     body: String,
     onDismiss: () -> Unit,
 ) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = p.card,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = p.elevated,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = p.panelBorder) },
     ) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(
-                title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = p.ink,
+                "▸ $title",
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = p.accent,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
             SelectionContainer {
                 Text(
                     body,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    lineHeight = 19.sp,
-                    color = p.ink3,
+                    lineHeight = 18.sp,
+                    color = p.textSecondary,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 480.dp)

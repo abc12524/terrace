@@ -1,73 +1,70 @@
 package com.terrace.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * 界面语义色板：与设计稿 design/terrace-ui-androidagent.html 一一对应。
- * MaterialTheme 能映射的走 colorScheme，其余（品牌墨色、设置页背景等）走这里。
+ * 终端风格色板（仅浅色）—— 对标 shell-tool（Rich 终端 TUI）视觉语言，
+ * 与 android-agent 完全一致：
+ *   白底 #FFFFFF / 页面底 #FAFAFA、描边 #E4E4E7、面板描边 #D4D4D8
+ *   主强调 cyan-700 #0E7490；ok/warn/err/blue 对应语义色。
+ * 应用固定浅色主题，不再提供深色色板。
  */
-data class AppPalette(
-    val brand: Color,
-    val brandInk: Color,
-    val brandSoft: Color,
-    val ink: Color,
-    val ink2: Color,
-    val ink3: Color,
-    val ink4: Color,
-    val hair: Color,
-    val surface: Color,
-    val settingsBg: Color,
-    val field: Color,
-    val code: Color,
-    val bubble: Color,
-    val card: Color,
-    val divider: Color,
-    val success: Color,
-    val danger: Color,
+
+/** 终端语义色（通过 [LocalTerminalPalette] 读取） */
+data class TerminalColors(
+    val background: Color,
+    val sidebar: Color,
+    val elevated: Color,
+    val hover: Color,
+    val selected: Color,
+    val border: Color,
+    val borderSoft: Color,
+    val panelBorder: Color,
+    val text: Color,
+    val textSecondary: Color,
+    val muted: Color,
+    val faint: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val onAccent: Color,
+    val ok: Color,
+    val warn: Color,
+    val err: Color,
+    val blue: Color,
 )
 
-val LightPalette = AppPalette(
-    brand = Color(0xFF426EFE),
-    brandInk = Color(0xFF3D63F0),
-    brandSoft = Color(0xFFEDF1FF),
-    ink = Color(0xFF0F0F0F),
-    ink2 = Color(0xFF1A1A1A),
-    ink3 = Color(0xFF8A8A8E),
-    ink4 = Color(0xFFB0B0B5),
-    hair = Color(0xFFEFEFF1),
-    surface = Color(0xFFFFFFFF),
-    settingsBg = Color(0xFFF5F5F6),
-    field = Color(0xFFF4F4F5),
-    code = Color(0xFFF7F7F8),
-    bubble = Color(0xFFE8EEFC),
-    card = Color(0xFFFFFFFF),
-    divider = Color(0xFFEFEFF1),
-    success = Color(0xFF16A34A),
-    danger = Color(0xFFEF4444),
+val LightTerminalColors = TerminalColors(
+    background = Color(0xFFFAFAFA),
+    sidebar = Color(0xFFFFFFFF),
+    elevated = Color(0xFFFFFFFF),
+    hover = Color(0xFFF4F4F5),
+    selected = Color(0xFFEFEFF1),
+    border = Color(0xFFE4E4E7),
+    borderSoft = Color(0xFFEFEFF1),
+    panelBorder = Color(0xFFD4D4D8),
+    text = Color(0xFF18181B),
+    textSecondary = Color(0xFF3F3F46),
+    muted = Color(0xFF71717A),
+    faint = Color(0xFFA1A1AA),
+    accent = Color(0xFF0E7490),
+    accentSoft = Color(0xFF0891B2),
+    onAccent = Color(0xFFFFFFFF),
+    // 语义色按白底 WCAG AA（≥4.5:1）取值：ok/warn 取 700 档，避免小字发虚
+    ok = Color(0xFF15803D),
+    warn = Color(0xFFA16207),
+    err = Color(0xFFDC2626),
+    blue = Color(0xFF1D4ED8),
 )
 
-val DarkPalette = AppPalette(
-    brand = Color(0xFF7B93FF),
-    brandInk = Color(0xFFC7D0FF),
-    brandSoft = Color(0xFF262A3A),
-    ink = Color(0xFFECECEF),
-    ink2 = Color(0xFFECECEF),
-    ink3 = Color(0xFF9A9AA1),
-    ink4 = Color(0xFF6F6F76),
-    hair = Color(0xFF2C2C31),
-    surface = Color(0xFF151517),
-    settingsBg = Color(0xFF101012),
-    field = Color(0xFF2A2A2E),
-    code = Color(0xFF2B2B2E),
-    bubble = Color(0xFF253052),
-    card = Color(0xFF1E1E21),
-    divider = Color(0xFF2C2C31),
-    success = Color(0xFF4ADE80),
-    danger = Color(0xFFF87171),
-)
+/** 默认浅色色板 */
+val LocalTerminalPalette = staticCompositionLocalOf { LightTerminalColors }
 
+/** 用户气泡：accent 稀释到白底（≈8%）的浅青底 + 同色系描边，与终端强调色保持一致 */
+val UserBubbleBg = Color(0xFFE8F3F5)
+val UserBubbleBorder = Color(0xFFD2E5E9)
+
+/** 兼容旧调用：返回当前终端色板（固定浅色） */
 @Composable
-fun appPalette(dark: Boolean = isSystemInDarkTheme()): AppPalette =
-    if (dark) DarkPalette else LightPalette
+fun appPalette(): TerminalColors = LocalTerminalPalette.current

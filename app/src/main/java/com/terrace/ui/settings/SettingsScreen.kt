@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -19,12 +20,12 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
@@ -39,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.terrace.BuildConfig
@@ -78,7 +79,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var showServer by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
 
     fun save() {
         if (host.isBlank()) return
@@ -147,7 +148,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     BackHandler(enabled = showServer) { showServer = false }
 
     Scaffold(
-        containerColor = p.settingsBg,
+        containerColor = p.background,
         topBar = {
             SettingsTopBar(
                 title = if (showServer) "服务端连接" else "设置",
@@ -225,43 +226,99 @@ fun SettingsScreen(onBack: () -> Unit) {
 
 // ==================== 顶栏 ====================
 
+/** 终端顶栏：透明 40dp 返回点击区 · 左对齐等宽标题 · 右侧 40dp 占位 */
 @Composable
 private fun SettingsTopBar(title: String, onBack: () -> Unit) {
-    val p = appPalette()
-    Box(
+    val p = LocalTerminalPalette.current
+    Row(
         Modifier
             .fillMaxWidth()
-            .background(p.settingsBg)
+            .background(p.background)
             .statusBarsPadding()
             .height(56.dp)
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .align(Alignment.CenterStart)
                 .size(40.dp)
-                .clip(CircleShape)
-                .background(p.card)
-                .clickable(onClick = onBack),
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onBack,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
+                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = "返回",
-                tint = p.ink,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
+                tint = p.text,
             )
         }
         Crossfade(
             targetState = title,
             animationSpec = tween(AppMotion.fastMs),
             label = "settingsTitle",
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier.weight(1f),
         ) { text ->
-            Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+            Text(
+                text,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+            )
         }
-        Spacer(Modifier.align(Alignment.CenterEnd).width(52.dp))
+        Box(Modifier.size(40.dp))
     }
+}
+
+// ==================== 分组面板 ====================
+
+/** 分组标题：终端式小标签 ▸ 标题 */
+@Composable
+private fun GroupTitle(text: String) {
+    val p = LocalTerminalPalette.current
+    Text(
+        "▸ $text",
+        Modifier.padding(start = 2.dp, top = 18.dp, bottom = 8.dp),
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp,
+        color = p.muted,
+    )
+}
+
+/** 分组：白底 1dp 描边 10dp 圆角面板，无阴影 */
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalTerminalPalette.current
+    Surface(
+        color = p.sidebar,
+        shape = AppRadii.terminal,
+        border = BorderStroke(1.dp, p.border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(vertical = 2.dp), content = content)
+    }
+}
+
+/** 面板内分隔线：左右各留 14dp */
+@Composable
+private fun FieldDivider() {
+    val p = LocalTerminalPalette.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .height(1.dp)
+            .background(p.borderSoft)
+    )
 }
 
 // ==================== 根页 ====================
@@ -276,7 +333,7 @@ private fun SettingsRootPage(
     onSwitch: (ServerProfile) -> Unit,
     onDelete: (ServerProfile) -> Unit,
 ) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     val activeDisplay = if (host.isBlank()) "未配置" else "$host:$port"
     val activeKey = ServerProfile.keyOf(host, port)
 
@@ -284,8 +341,10 @@ private fun SettingsRootPage(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
     ) {
+        Spacer(Modifier.height(4.dp))
+
         GroupTitle("连接")
         SettingsGroup {
             ConnectionRow(
@@ -299,17 +358,19 @@ private fun SettingsRootPage(
         SettingsGroup {
             if (servers.isEmpty()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "尚未保存服务端",
-                        fontSize = 14.sp,
-                        color = p.ink3,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        color = p.muted,
                     )
                 }
             } else {
-                servers.forEach { profile ->
+                servers.forEachIndexed { index, profile ->
+                    if (index > 0) FieldDivider()
                     ServerRow(
                         profile = profile,
                         active = profile.key == activeKey,
@@ -330,41 +391,17 @@ private fun SettingsRootPage(
 }
 
 @Composable
-private fun GroupTitle(text: String) {
-    val p = appPalette()
-    Text(
-        text,
-        Modifier.padding(start = 8.dp, top = 18.dp, bottom = 8.dp),
-        fontSize = 14.sp,
-        color = p.ink3,
-    )
-}
-
-@Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    val p = appPalette()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(AppRadii.group)
-            .background(p.card)
-            .padding(vertical = 2.dp),
-        content = content,
-    )
-}
-
-@Composable
 private fun SettingsRowBase(
     selected: Boolean,
     onClick: (() -> Unit)?,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val bg = when {
-        selected -> p.brandSoft
-        pressed && onClick != null -> p.ink.copy(alpha = 0.04f)
+        selected -> p.selected
+        pressed && onClick != null -> p.hover
         else -> Color.Transparent
     }
     Row(
@@ -376,7 +413,7 @@ private fun SettingsRowBase(
                     Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 } else Modifier
             )
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -384,14 +421,15 @@ private fun SettingsRowBase(
 
 @Composable
 private fun ConnectionRow(value: String, hasAccessKey: Boolean, onClick: () -> Unit) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     SettingsRowBase(selected = false, onClick = onClick) {
-        ServerGlyph(color = p.ink, size = 23.dp)
-        Spacer(Modifier.width(15.dp))
+        ServerGlyph(color = p.muted, size = 18.dp)
+        Spacer(Modifier.width(12.dp))
         Text(
             "服务端连接",
-            fontSize = 16.sp,
-            color = p.ink,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.5.sp,
+            color = p.text,
         )
         if (hasAccessKey) {
             Spacer(Modifier.width(8.dp))
@@ -400,27 +438,39 @@ private fun ConnectionRow(value: String, hasAccessKey: Boolean, onClick: () -> U
         Spacer(Modifier.weight(1f))
         Text(
             value,
-            fontSize = 14.sp,
-            color = p.ink3,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            color = p.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.width(4.dp))
-        Chevron(p.ink3.copy(alpha = 0.6f))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "›",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 14.sp,
+            color = p.faint,
+        )
     }
 }
 
 /** 「验证码」小标签：一眼看出这个连接是带访问码的 */
 @Composable
 private fun CodeTag() {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     Box(
         Modifier
-            .clip(CircleShape)
-            .background(p.ink.copy(alpha = 0.06f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .clip(AppRadii.terminalSmall)
+            .background(p.accent.copy(alpha = 0.08f))
+            .border(1.dp, p.accent.copy(alpha = 0.35f), AppRadii.terminalSmall)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        Text("验证码", fontSize = 11.sp, color = p.ink3)
+        Text(
+            "验证码",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.5.sp,
+            color = p.accent,
+        )
     }
 }
 
@@ -431,24 +481,28 @@ private fun ServerRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val p = appPalette()
-    val tint = if (active) p.brandInk else p.ink
+    val p = LocalTerminalPalette.current
+    val tint = if (active) p.accent else p.text
     SettingsRowBase(selected = active, onClick = if (active) null else onClick) {
-        ServerGlyph(color = tint, size = 23.dp)
-        Spacer(Modifier.width(15.dp))
+        ServerGlyph(color = if (active) p.accent else p.muted, size = 18.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 profile.name.ifBlank { profile.display },
-                fontSize = 16.sp,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.5.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     profile.display,
-                    fontSize = 12.sp,
-                    color = if (active) p.brandInk.copy(alpha = 0.7f) else p.ink3,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    color = if (active) p.accent.copy(alpha = 0.8f) else p.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -456,8 +510,9 @@ private fun ServerRow(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "· 验证码",
-                        fontSize = 12.sp,
-                        color = if (active) p.brandInk.copy(alpha = 0.7f) else p.ink3.copy(alpha = 0.8f),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        color = if (active) p.accent.copy(alpha = 0.8f) else p.muted,
                     )
                 }
             }
@@ -467,51 +522,68 @@ private fun ServerRow(
             Icon(
                 Icons.Filled.Check,
                 contentDescription = "当前",
-                tint = p.brand,
-                modifier = Modifier.size(20.dp),
+                tint = p.accent,
+                modifier = Modifier.size(18.dp),
             )
         } else {
             Box(
-                Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onDelete),
+                Modifier
+                    .size(30.dp)
+                    .clip(AppRadii.terminalSmall)
+                    .clickable(onClick = onDelete),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Outlined.DeleteOutline,
                     contentDescription = "删除",
-                    tint = p.ink4,
-                    modifier = Modifier.size(18.dp),
+                    tint = p.muted,
+                    modifier = Modifier.size(17.dp),
                 )
             }
-            Chevron(p.ink3.copy(alpha = 0.6f))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "›",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                color = p.faint,
+            )
         }
     }
 }
 
 @Composable
 private fun AboutRow() {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     SettingsRowBase(selected = false, onClick = null) {
         Box(
             Modifier
                 .size(40.dp)
-                .clip(AppRadii.appIcon)
-                .background(p.brand),
+                .clip(AppRadii.tile)
+                .background(p.accent),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                "t",
-                fontSize = 20.sp,
+                "tr",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (p.brand.luminance() > 0.6f) Color(0xFF10121A) else Color.White,
+                color = p.onAccent,
             )
         }
-        Spacer(Modifier.width(15.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("terrace", fontSize = 16.sp, color = p.ink)
+            Text(
+                "terrace",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.5.sp,
+                color = p.text,
+            )
+            Spacer(Modifier.height(2.dp))
             Text(
                 "版本 ${BuildConfig.VERSION_NAME}",
-                fontSize = 12.sp,
-                color = p.ink3,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = p.muted,
             )
         }
     }
@@ -534,14 +606,15 @@ private fun ServerPage(
     onAccessKeyChange: (String) -> Unit,
     onSaveTest: () -> Unit,
 ) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     Column(
         Modifier
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
     ) {
+        Spacer(Modifier.height(4.dp))
         GroupTitle("服务端连接")
         SettingsGroup {
             ServerField(
@@ -580,32 +653,34 @@ private fun ServerPage(
                 "留空表示该服务端不校验；每个服务端各存一份，切换时一起切换"
         )
 
+        // 主按钮：accent 实底、10dp 圆角、等宽 Bold、通栏、无阴影
         Button(
             onClick = onSaveTest,
             enabled = !testing && host.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(48.dp),
-            shape = CircleShape,
+            shape = AppRadii.terminal,
+            elevation = null,
             colors = ButtonDefaults.buttonColors(
-                containerColor = p.brand,
-                contentColor = if (p.brand.luminance() > 0.6f) Color(0xFF10121A) else Color.White,
-                disabledContainerColor = p.brand.copy(alpha = 0.45f),
-                disabledContentColor = (if (p.brand.luminance() > 0.6f) Color(0xFF10121A) else Color.White)
-                    .copy(alpha = 0.6f),
+                containerColor = p.accent,
+                contentColor = p.onAccent,
+                disabledContainerColor = p.accent.copy(alpha = 0.35f),
+                disabledContentColor = p.onAccent.copy(alpha = 0.7f),
             ),
             contentPadding = PaddingValues(horizontal = 20.dp),
         ) {
             if (testing) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
-                    color = if (p.brand.luminance() > 0.6f) Color(0xFF10121A) else Color.White,
+                    color = p.onAccent.copy(alpha = 0.7f),
                     strokeWidth = 2.dp,
                 )
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 if (testing) "测试中…" else "保存并测试",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
 
@@ -617,6 +692,9 @@ private fun ServerPage(
     }
 }
 
+/**
+ * 终端式可编辑字段：等宽小标签在上，输入容器白底 + 1dp 描边，聚焦时描边转为 accent。
+ */
 @Composable
 private fun ServerField(
     label: String,
@@ -626,117 +704,140 @@ private fun ServerField(
     keyboardType: KeyboardType = KeyboardType.Text,
     masked: Boolean = false,
 ) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     var revealed by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) p.accent else p.border,
+        label = "fieldBorder",
+    )
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = p.ink3)
-        Spacer(Modifier.height(6.dp))
-        Box(
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+        Text(
+            label,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.5.sp,
+            color = p.muted,
+        )
+        Spacer(Modifier.height(5.dp))
+        Row(
             Modifier
                 .fillMaxWidth()
-                .height(42.dp)
-                .clip(AppRadii.field)
-                .background(p.field.copy(alpha = 0.55f))
+                .clip(AppRadii.terminal)
+                .background(p.elevated)
                 .border(
-                    width = if (focused) 1.6.dp else 1.dp,
-                    color = if (focused) p.brand else p.divider,
-                    shape = AppRadii.field,
-                )
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(
-                    fontSize = 15.sp,
-                    color = p.ink,
-                    // 验证码逐字符核对，等宽更好读
-                    fontFamily = if (masked) FontFamily.Monospace else FontFamily.Default,
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = borderColor,
+                    shape = AppRadii.terminal,
                 ),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                visualTransformation = if (masked && !revealed) {
-                    PasswordVisualTransformation()
-                } else {
-                    VisualTransformation.None
-                },
-                cursorBrush = SolidColor(p.brand),
-                interactionSource = interaction,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (masked && value.isNotEmpty()) Modifier.padding(end = 40.dp) else Modifier),
-            )
-            if (value.isEmpty()) {
-                Text(placeholder, fontSize = 15.sp, color = p.ink3.copy(alpha = 0.7f))
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = p.text,
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    visualTransformation = if (masked && !revealed) {
+                        PasswordVisualTransformation()
+                    } else {
+                        VisualTransformation.None
+                    },
+                    cursorBrush = SolidColor(p.accent),
+                    interactionSource = interaction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+                if (value.isEmpty()) {
+                    Text(
+                        placeholder,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = p.faint,
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    )
+                }
             }
             if (masked && value.isNotEmpty()) {
                 // 手机上没有物理键盘，看不清容易输错，给个显式开关
                 Text(
                     text = if (revealed) "隐藏" else "显示",
-                    fontSize = 12.sp,
-                    color = p.ink3,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    color = p.muted,
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .clip(CircleShape)
+                        .clip(AppRadii.terminalSmall)
                         .clickable { revealed = !revealed }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                 )
             }
         }
     }
 }
 
-@Composable
-private fun FieldDivider() {
-    val p = appPalette()
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(p.divider.copy(alpha = 0.6f))
-    )
-}
-
+/** 结果反馈条：成功用 ok、失败用 err，浅底 + 1dp 描边 + 符号前缀 */
 @Composable
 private fun TestNote(ok: Boolean, message: String) {
-    val p = appPalette()
-    val tint = if (ok) p.success else p.danger
-    Row(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        horizontalArrangement = Arrangement.Center,
+    val p = LocalTerminalPalette.current
+    val tint = if (ok) p.ok else p.err
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        shape = AppRadii.terminalSmall,
+        color = tint.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
     ) {
-        Box(
-            Modifier
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.12f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(message, fontSize = 12.sp, color = tint)
+            Text(
+                if (ok) "✓" else "⚠",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = tint,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                message,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
+                color = p.text,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
 
+/** 底部说明：终端式等宽小字页脚 */
 @Composable
 private fun Footnote(text: String) {
-    val p = appPalette()
+    val p = LocalTerminalPalette.current
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 24.dp),
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        lineHeight = 17.sp,
         textAlign = TextAlign.Center,
-        color = p.ink3.copy(alpha = 0.6f),
+        color = p.faint,
     )
 }
 
 // ==================== 线性图标 ====================
 
 @Composable
-private fun ServerGlyph(color: Color, size: androidx.compose.ui.unit.Dp) {
+private fun ServerGlyph(color: Color, size: Dp) {
     Canvas(Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val stroke = 1.7f * s
@@ -754,16 +855,5 @@ private fun ServerGlyph(color: Color, size: androidx.compose.ui.unit.Dp) {
             stroke,
             StrokeCap.Round,
         )
-    }
-}
-
-@Composable
-private fun Chevron(color: Color) {
-    Canvas(Modifier.size(17.dp)) {
-        val stroke = 2.dp.toPx()
-        val w = size.width
-        val h = size.height
-        drawLine(color, Offset(w * 0.38f, h * 0.25f), Offset(w * 0.62f, h * 0.5f), stroke, StrokeCap.Round)
-        drawLine(color, Offset(w * 0.62f, h * 0.5f), Offset(w * 0.38f, h * 0.75f), stroke, StrokeCap.Round)
     }
 }
