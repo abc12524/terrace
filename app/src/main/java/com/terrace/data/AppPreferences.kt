@@ -56,6 +56,17 @@ object AppPreferences {
 
     fun isActive(profile: ServerProfile): Boolean = profile.key == activeKey()
 
+    /**
+     * 当前连接的服务端；host 为空表示尚未连接服务端（返回 null）。
+     * 若 host 是旧配置/手工写入、不在已保存列表里，则按当前 host/port/验证码临时拼一个。
+     */
+    fun activeProfile(): ServerProfile? {
+        val h = host.trim()
+        if (h.isBlank()) return null
+        return servers().firstOrNull { it.key == activeKey() }
+            ?: ServerProfile(name = "", host = h, port = port, accessKey = accessKey)
+    }
+
     fun servers(): List<ServerProfile> {
         val raw = prefs.getString(KEY_SERVERS, null) ?: return emptyList()
         return try {

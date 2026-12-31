@@ -21,6 +21,19 @@ data class ServerProfile(
     /** 是否配置了验证码 */
     val hasCode: Boolean get() = code.isNotEmpty()
 
+    /** 去掉协议与尾部斜杠的 host（未配置名称时用作顶栏展示） */
+    val bareHost: String
+        get() = host.trim().removeSuffix("/")
+            .removePrefix("https://").removePrefix("http://")
+
+    /** 顶栏展示名：优先用名称，未配置名称（或旧版本自动把 host 填成名称）时回退为 host/IP */
+    val title: String
+        get() {
+            val n = name.trim()
+            val rawHost = host.trim().removeSuffix("/")
+            return if (n.isNotEmpty() && n != rawHost && n != bareHost) n else bareHost
+        }
+
     /** 展示用地址，例如 http://192.168.1.10:8000 */
     val display: String
         get() {

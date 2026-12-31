@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,11 @@ class MainActivity : ComponentActivity() {
                     val localNetwork = rememberLocalNetworkPermissionState()
                     // 覆盖页栈：对话页常驻底层，设置 / 会话整页压在它上面，退出时原样露出
                     var pages by remember { mutableStateOf<List<OverlayPage>>(emptyList()) }
+
+                    // 从设置页返回时同步服务端配置（顶栏显示的服务端名称/IP 会跟着变）
+                    LaunchedEffect(pages.isEmpty()) {
+                        if (pages.isEmpty()) chatViewModel.refreshServers()
+                    }
 
                     BackHandler(enabled = pages.isNotEmpty()) {
                         pages = pages.dropLast(1)

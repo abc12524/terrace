@@ -85,7 +85,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         if (host.isBlank()) return
         AppPreferences.saveServer(
             ServerProfile(
-                name = name.trim().ifBlank { host.trim() },
+                name = name.trim(),
                 host = host,
                 port = port,
                 accessKey = accessKey,
@@ -488,7 +488,7 @@ private fun ServerRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                profile.name.ifBlank { profile.display },
+                profile.title,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.5.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,

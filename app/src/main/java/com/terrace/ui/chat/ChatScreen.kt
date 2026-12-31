@@ -80,6 +80,7 @@ import com.mikepenz.markdown.model.markdownAlertColors
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownPadding
 import com.mikepenz.markdown.model.rememberMarkdownState
+import com.terrace.data.ServerProfile
 import com.terrace.data.model.ChatSession
 import com.terrace.data.model.Message
 import com.terrace.ui.theme.*
@@ -236,6 +237,10 @@ fun ChatScreen(
                     ChatTopBar(
                         title = state.sessionTitle,
                         showTitle = state.messages.isNotEmpty() || state.isLoading,
+                        serverLabel = state.activeServer?.title?.takeIf { it.isNotBlank() } ?: "terrace",
+                        connected = state.activeServer != null,
+                        servers = state.servers,
+                        activeKey = state.activeServer?.key,
                         generating = state.isLoading,
                         onMenu = {
                             keyboard?.hide()
@@ -245,6 +250,11 @@ fun ChatScreen(
                         onNew = {
                             viewModel.startNewSession()
                             haptics(HapticsType.Light)
+                        },
+                        onSwitchServer = { viewModel.switchServer(it) },
+                        onManageServers = {
+                            keyboard?.hide()
+                            onNavigateToSettings()
                         },
                     )
                 },
@@ -345,11 +355,19 @@ fun ChatScreen(
 private fun ChatTopBar(
     title: String,
     showTitle: Boolean,
+    serverLabel: String,
+    connected: Boolean,
+    servers: List<ServerProfile>,
+    activeKey: String?,
     generating: Boolean,
     onMenu: () -> Unit,
     onNew: () -> Unit,
+    onSwitchServer: (ServerProfile) -> Unit,
+    onManageServers: () -> Unit,
 ) {
     val p = LocalTerminalPalette.current
+    val haptics = rememberHaptics()
+    var serverMenuOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(p.background)) {
         Row(
             Modifier
@@ -372,16 +390,148 @@ private fun ChatTopBar(
                 TwoLineMenuIcon(tint = p.text)
             }
 
-            Text(
-                if (showTitle) title else "terrace",
-                fontSize = 14.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (showTitle) p.text else p.muted,
-                modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
-            )
+            // 顶栏标题 = 服务端切换入口：未连接显示 terrace，已连接显示服务端名称（未命名用 IP）
+            Box(Modifier.weight(1f)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(AppRadii.terminalSmall)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            haptics(HapticsType.Light)
+                            serverMenuOpen = true
+                        }
+                        .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            serverLabel,
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (connected) p.text else p.muted,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "▾",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = p.muted,
+                        )
+                    }
+                    if (showTitle && title.isNotBlank() && title != "新对话") {
+                        Text(
+                            title,
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = p.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = serverMenuOpen,
+                    onDismissRequest = { serverMenuOpen = false },
+                    shape = AppRadii.terminal,
+                    containerColor = p.elevated,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, p.border),
+                ) {
+                    if (servers.isEmpty()) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "尚未保存服务端",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    color = p.muted,
+                                )
+                            },
+                            onClick = {},
+                            enabled = false,
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                        )
+                    } else {
+                        servers.forEach { profile ->
+                            val active = profile.key == activeKey
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            profile.title,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (active) p.accent else p.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (profile.name.isNotBlank() && profile.title != profile.bareHost) {
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                profile.display,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.5.sp,
+                                                color = p.muted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                },
+                                trailingIcon = if (active) {
+                                    {
+                                        Text(
+                                            "✓",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 13.sp,
+                                            color = p.accent,
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    serverMenuOpen = false
+                                    haptics(HapticsType.Light)
+                                    onSwitchServer(profile)
+                                },
+                                enabled = !generating,
+                                contentPadding = PaddingValues(horizontal = 14.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp)
+                            .height(1.dp)
+                            .background(p.borderSoft)
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (connected) "管理服务端…" else "前往设置连接服务端…",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.5.sp,
+                                color = p.text,
+                            )
+                        },
+                        onClick = {
+                            serverMenuOpen = false
+                            haptics(HapticsType.Light)
+                            onManageServers()
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                    )
+                }
+            }
 
             StatusPill(generating = generating)
             Spacer(Modifier.width(2.dp))

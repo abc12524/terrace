@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.terrace.data.AppPreferences
 import com.terrace.data.api.ShellToolClient
+import com.terrace.data.ServerProfile
 import com.terrace.data.db.AppDatabase
 import com.terrace.data.model.ChatSession
 import com.terrace.data.model.Message
@@ -55,7 +57,11 @@ data class ChatUiState(
     /** 一次性提示（插话成功/已排队等），用 Snackbar 展示 */
     val notice: String? = null,
     /** 排队中的条数：服务端插不了话时，这些话等本轮结束自动发 */
-    val pendingCount: Int = 0
+    val pendingCount: Int = 0,
+    /** 当前连接的服务端；null 表示未连接服务端（host 未配置），顶栏显示软件名 */
+    val activeServer: ServerProfile? = null,
+    /** 已保存的服务端列表，顶栏点击可切换 */
+    val servers: List<ServerProfile> = emptyList()
 )
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
@@ -84,6 +90,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val pending = ArrayDeque<String>()
 
     init {
+        refreshServers()
         viewModelScope.launch {
             db.sessionDao().getAllSessions().collect { sessions ->
                 uiState = uiState.copy(allSessions = sessions)
@@ -92,6 +99,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** 从本地配置同步当前服务端与已保存列表（设置页返回 / 切换后调用） */
+    fun refreshServers() {
+        val active = AppPreferences.activeProfile()
+        val servers = AppPreferences.servers()
+        if (uiState.activeServer != active || uiState.servers != servers) {
+            uiState = uiState.copy(activeServer = active, servers = servers)
+        }
+    }
+
+    /** 顶栏点击切换服务端：生成中不允许切换，避免请求打到一半换了服务端 */
+    fun switchServer(profile: ServerProfile) {
+        if (uiState.isLoading) return
+        if (AppPreferences.isActive(profile)) return
+        AppPreferences.switchTo(profile)
+        refreshServers()
+        uiState = uiState.copy(notice = "已切换到 ${profile.title}")
     }
 
     fun initSession(sessionId: String) {
